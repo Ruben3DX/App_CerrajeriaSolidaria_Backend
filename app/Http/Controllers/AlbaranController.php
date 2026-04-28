@@ -42,7 +42,6 @@ class AlbaranController extends Controller
             $grossUnitPrice = (float) $product->price;
             $discount = (float) ($product->discount ?? 0);
             $unitPriceGross = $discount > 0 ? $grossUnitPrice * (1 - ($discount / 100)) : $grossUnitPrice;
-            
             $subtotalGross += ($quantity * $unitPriceGross);
 
             $itemExtras = [];
@@ -58,11 +57,15 @@ class AlbaranController extends Controller
                 $itemExtras[] = "Amb {$kQty} clau/s extra ({$kPrice} €/unitat)";
             }
 
+            // Total línea: (neto producto * qty) + bruto llaves íntegro
+            $lineNetProducts = $this->getPriceExcludingVat($unitPriceGross) * $quantity;
+            $lineGrossKeys = !empty($product->pivot->keys_requested) ? ((int) ($product->pivot->keys_quantity ?? 1) * (float) $product->price_keys) : 0;
+
             $items[] = (object) [
                 'description' => $product->name,
                 'quantity' => $quantity,
                 'unit_price' => $this->getPriceExcludingVat($unitPriceGross),
-                'total' => $this->getPriceExcludingVat(($quantity * $unitPriceGross) + (!empty($product->pivot->keys_requested) ? ((int) ($product->pivot->keys_quantity ?? 1) * (float) $product->price_keys) : 0)),
+                'total' => $lineNetProducts + $lineGrossKeys,
                 'extras' => implode(', ', $itemExtras),
             ];
         }
@@ -94,7 +97,7 @@ class AlbaranController extends Controller
                 'description' => 'Pack: '.$pack->name,
                 'quantity' => $quantity,
                 'unit_price' => $this->getPriceExcludingVat($unitPriceGross),
-                'total' => $this->getPriceExcludingVat(($quantity * $unitPriceGross) + $packKeysPriceGross),
+                'total' => ($this->getPriceExcludingVat($unitPriceGross) * $quantity) + $packKeysPriceGross,
                 'extras' => implode(', ', $packItemExtras),
             ];
         }
@@ -117,9 +120,10 @@ class AlbaranController extends Controller
             $installationPriceGross = 0.0;
         }
 
-        $totalGross = $subtotalGross + $keysAmountGross + $shippingPriceGross + $installationPriceGross;
-        $totalNet = $this->getPriceExcludingVat($totalGross);
-        $taxAmount = $totalGross - $totalNet;
+        // Lógica de IVA final: Solo sobre subtotal de productos
+        $subtotalNet = $this->getPriceExcludingVat($subtotalGross);
+        $taxAmount = $subtotalGross - $subtotalNet;
+        $total = $subtotalGross + $keysAmountGross + $shippingPriceGross + $installationPriceGross;
 
         return (object) [
             'number' => 'ALB-'.str_pad($order->id, 6, '0', STR_PAD_LEFT),
@@ -143,13 +147,13 @@ class AlbaranController extends Controller
                 'country' => $order->billing_country,
             ],
             'items' => $items,
-            'subtotal' => $this->getPriceExcludingVat($subtotalGross),
-            'keys_amount' => $this->getPriceExcludingVat($keysAmountGross),
-            'shipping_price' => $this->getPriceExcludingVat($shippingPriceGross),
-            'installation_price' => $this->getPriceExcludingVat($installationPriceGross),
+            'subtotal' => $subtotalNet,
+            'keys_amount' => $keysAmountGross, // Precio íntegro de la BBDD (bruto)
+            'shipping_price' => $shippingPriceGross, // Precio íntegro de la BBDD (bruto)
+            'installation_price' => $installationPriceGross, // Precio íntegro de la BBDD (bruto)
             'tax_rate' => (int) (self::VAT_RATE * 100),
             'tax_amount' => $taxAmount,
-            'total' => $totalGross,
+            'total' => $total,
         ];
     }
 
