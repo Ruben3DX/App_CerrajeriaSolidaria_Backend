@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Order;
 use App\Models\CommerceSetting;
+use App\Models\Order;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Auth;
 
@@ -11,9 +11,9 @@ class AlbaranController extends Controller
 {
     private const VAT_RATE = 0.21;
 
-    public function download($id)
+    public function download(int $id)
     {
-        $order = Order::with('user', 'products', 'packs')->findOrFail($id);
+        $order = Order::with(['user', 'products', 'packs'])->findOrFail($id);
         $user = Auth::user();
 
         if ($user->role !== 'admin' && $user->role !== 1 && $order->user_id !== $user->id) {
@@ -27,7 +27,7 @@ class AlbaranController extends Controller
         return $pdf->download('albaran-'.$order->id.'.pdf');
     }
 
-    private function prepareAlbaranData($order)
+    private function prepareAlbaranData(Order $order)
     {
         $subtotal = 0;
         $subtotalExcludingVat = 0;
@@ -54,11 +54,11 @@ class AlbaranController extends Controller
             $itemDescription = $product->name;
             $itemExtras = [];
 
-            if (!empty($product->pivot->installation_requested)) {
+            if (! empty($product->pivot->installation_requested)) {
                 $itemExtras[] = 'Amb instal·lació';
             }
 
-            if (!empty($product->pivot->keys_requested) && (float) $product->price_keys > 0) {
+            if (! empty($product->pivot->keys_requested) && (float) $product->price_keys > 0) {
                 $keysQuantity = (int) ($product->pivot->keys_quantity ?? 1);
                 $keysPrice = (float) $product->price_keys;
                 $keysTotal = $keysQuantity * $keysPrice;
