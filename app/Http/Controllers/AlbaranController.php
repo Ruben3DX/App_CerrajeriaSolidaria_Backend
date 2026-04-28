@@ -29,89 +29,98 @@ class AlbaranController extends Controller
 
     private function prepareAlbaranData(Order $order)
     {
-        $subtotal = 0;
-        $subtotalExcludingVat = 0;
-        $taxAmount = 0;
-        $keysAmount = 0;
+        $subtotalGross = 0;
+        $keysAmountGross = 0;
         $items = [];
+        $hasInstallation = false;
 
-        foreach ($order->products as $product) {
+        $standaloneProducts = $order->products->filter(fn($p) => empty($p->pivot->pack_id));
+        $packProducts = $order->products->filter(fn($p) => !empty($p->pivot->pack_id));
+
+        foreach ($standaloneProducts as $product) {
             $quantity = $product->pivot->quantity;
             $grossUnitPrice = (float) $product->price;
             $discount = (float) ($product->discount ?? 0);
-            $unitPrice = $discount > 0
-                ? $grossUnitPrice * (1 - ($discount / 100))
-                : $grossUnitPrice;
-            $unitPriceExcludingVat = $this->getPriceExcludingVat($unitPrice);
-            $unitTaxAmount = $unitPrice - $unitPriceExcludingVat;
-            $total = $quantity * $unitPrice;
-            $totalExcludingVat = $quantity * $unitPriceExcludingVat;
-            $totalTaxAmount = $quantity * $unitTaxAmount;
-            $subtotal += $total;
-            $subtotalExcludingVat += $totalExcludingVat;
-            $taxAmount += $totalTaxAmount;
+            $unitPriceGross = $discount > 0 ? $grossUnitPrice * (1 - ($discount / 100)) : $grossUnitPrice;
+            
+            $subtotalGross += ($quantity * $unitPriceGross);
 
-            $itemDescription = $product->name;
             $itemExtras = [];
-
-            if (! empty($product->pivot->installation_requested)) {
+            if (!empty($product->pivot->installation_requested)) {
+                $hasInstallation = true;
                 $itemExtras[] = 'Amb instal·lació';
             }
 
-            if (! empty($product->pivot->keys_requested) && (float) $product->price_keys > 0) {
-                $keysQuantity = (int) ($product->pivot->keys_quantity ?? 1);
-                $keysPrice = (float) $product->price_keys;
-                $keysTotal = $keysQuantity * $keysPrice;
-                $keysAmount += $keysTotal;
-                $itemExtras[] = "Amb {$keysQuantity} clau/s ({$keysPrice} €/unitat)";
+            if (!empty($product->pivot->keys_requested) && (float) $product->price_keys > 0) {
+                $kQty = (int) ($product->pivot->keys_quantity ?? 1);
+                $kPrice = (float) $product->price_keys;
+                $keysAmountGross += ($kQty * $kPrice);
+                $itemExtras[] = "Amb {$kQty} clau/s ({$kPrice} €/unitat)";
             }
 
             $items[] = (object) [
-                'description' => $itemDescription,
+                'description' => $product->name,
                 'quantity' => $quantity,
-                'unit_price' => $unitPriceExcludingVat,
-                'total' => $totalExcludingVat,
+                'unit_price' => $this->getPriceExcludingVat($unitPriceGross),
+                'total' => $this->getPriceExcludingVat($quantity * $unitPriceGross),
                 'extras' => implode(', ', $itemExtras),
             ];
         }
 
         foreach ($order->packs as $pack) {
             $quantity = $pack->pivot->quantity;
-            $unitPrice = (float) $pack->total_price;
-            $unitPriceExcludingVat = $this->getPriceExcludingVat($unitPrice);
-            $unitTaxAmount = $unitPrice - $unitPriceExcludingVat;
-            $total = $quantity * $unitPrice;
-            $totalExcludingVat = $quantity * $unitPriceExcludingVat;
-            $totalTaxAmount = $quantity * $unitTaxAmount;
-            $subtotal += $total;
-            $subtotalExcludingVat += $totalExcludingVat;
-            $taxAmount += $totalTaxAmount;
+            $unitPriceGross = (float) $pack->total_price;
+            
+            $subtotalGross += ($quantity * $unitPriceGross);
+
+            $packItemExtras = [];
+            $currentPackProducts = $packProducts->filter(fn($p) => $p->pivot->pack_id == $pack->id);
+            
+            foreach ($currentPackProducts as $p) {
+                if (!empty($p->pivot->installation_requested)) {
+                    $hasInstallation = true;
+                    $packItemExtras[] = "Instal·lació ({$p->name})";
+                }
+                if (!empty($p->pivot->keys_requested) && (float) $p->price_keys > 0) {
+                    $kQty = (int) ($p->pivot->keys_quantity ?? 1);
+                    $kPrice = (float) $p->price_keys;
+                    $keysAmountGross += ($kQty * $kPrice);
+                    $packItemExtras[] = "{$kQty} clau/s extra ({$p->name})";
+                }
+            }
+
             $items[] = (object) [
                 'description' => 'Pack: '.$pack->name,
                 'quantity' => $quantity,
-                'unit_price' => $unitPriceExcludingVat,
-                'total' => $totalExcludingVat,
-                'extras' => '',
+                'unit_price' => $this->getPriceExcludingVat($unitPriceGross),
+                'total' => $this->getPriceExcludingVat($quantity * $unitPriceGross),
+                'extras' => implode(', ', $packItemExtras),
             ];
         }
 
         $settings = CommerceSetting::current();
-        $shippingPrice = (float) ($order->shipping_price ?? 0);
-        $installationPrice = (float) ($order->installation_price ?? 0);
+        $shippingPrice = 0.0;
+        $installationPrice = 0.0;
 
-        $onlineStatuses = ['pending', 'shipped'];
-        $installationStatuses = ['installation_confirmed', 'installation_pending', 'installation_finished'];
-
-        if (in_array($order->status, $onlineStatuses)) {
-            if ($shippingPrice === 0.0) {
+        if ($hasInstallation) {
+            $installationPrice = (float) ($order->installation_price ?? 0);
+            if ($installationPrice <= 0) {
+                $installationPrice = $settings->resolveInstallationPrice((float) $subtotalGross);
+            }
+            $shippingPrice = 0.0;
+        } else {
+            $shippingPrice = (float) ($order->shipping_price ?? 0);
+            if ($shippingPrice <= 0) {
                 $shippingPrice = (float) $settings->shipping_price;
             }
-        } elseif (in_array($order->status, $installationStatuses) && $installationPrice === 0.0) {
-            $installationPrice = $settings->resolveInstallationPrice((float) $subtotal);
+            $installationPrice = 0.0;
         }
 
-        $taxRate = (int) (self::VAT_RATE * 100);
-        $totalWithKeys = $subtotalExcludingVat + $keysAmount + $shippingPrice + $installationPrice;
+        // Totales coherentes con frontend
+        $subtotalNet = $this->getPriceExcludingVat($subtotalGross);
+        $keysNet = $this->getPriceExcludingVat($keysAmountGross);
+        $taxAmount = ($subtotalGross + $keysAmountGross) - ($subtotalNet + $keysNet);
+        $total = $subtotalGross + $keysAmountGross + $shippingPrice + $installationPrice;
 
         return (object) [
             'number' => 'ALB-'.str_pad($order->id, 6, '0', STR_PAD_LEFT),
@@ -121,10 +130,10 @@ class AlbaranController extends Controller
                 'last_name_one' => $order->customer_last_name_one ?? $order->user->last_name_one ?? '',
                 'last_name_second' => $order->customer_last_name_second ?? $order->user->last_name_second ?? '',
                 'dni' => $order->customer_dni ?? $order->user->dni ?? '',
-                'address' => $order->customer_address ?? $order->user->billing_address ?? '',
-                'zip_code' => $order->customer_zip_code ?? $order->user->billing_zip_code ?? '',
-                'province' => $order->customer_province ?? $order->user->billing_province ?? '',
-                'country' => $order->customer_country ?? $order->user->billing_country ?? 'España',
+                'address' => $order->customer_address ?? $order->user->shipping_address ?? $order->user->billing_address ?? '',
+                'zip_code' => $order->customer_zip_code ?? $order->user->shipping_zip_code ?? $order->user->billing_zip_code ?? '',
+                'province' => $order->customer_province ?? $order->user->shipping_province ?? $order->user->billing_province ?? '',
+                'country' => $order->customer_country ?? $order->user->shipping_country ?? $order->user->billing_country ?? 'España',
                 'email' => $order->customer_email ?? $order->user->email ?? '',
                 'phone' => $order->customer_phone ?? $order->user->phone ?? '',
             ],
@@ -135,13 +144,13 @@ class AlbaranController extends Controller
                 'country' => $order->billing_country,
             ],
             'items' => $items,
-            'subtotal' => $subtotalExcludingVat,
-            'keys_amount' => $keysAmount,
+            'subtotal' => $subtotalNet,
+            'keys_amount' => $keysAmountGross,
             'shipping_price' => $shippingPrice,
             'installation_price' => $installationPrice,
-            'tax_rate' => $taxRate,
+            'tax_rate' => (int) (self::VAT_RATE * 100),
             'tax_amount' => $taxAmount,
-            'total' => $totalWithKeys,
+            'total' => $total,
         ];
     }
 
