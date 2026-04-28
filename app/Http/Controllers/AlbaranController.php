@@ -32,6 +32,7 @@ class AlbaranController extends Controller
         $subtotal = 0;
         $subtotalExcludingVat = 0;
         $taxAmount = 0;
+        $keysAmount = 0;
         $items = [];
 
         foreach ($order->products as $product) {
@@ -49,11 +50,28 @@ class AlbaranController extends Controller
             $subtotal += $total;
             $subtotalExcludingVat += $totalExcludingVat;
             $taxAmount += $totalTaxAmount;
+
+            $itemDescription = $product->name;
+            $itemExtras = [];
+
+            if (!empty($product->pivot->installation_requested)) {
+                $itemExtras[] = 'Amb instal·lació';
+            }
+
+            if (!empty($product->pivot->keys_requested) && (float) $product->price_keys > 0) {
+                $keysQuantity = (int) ($product->pivot->keys_quantity ?? 1);
+                $keysPrice = (float) $product->price_keys;
+                $keysTotal = $keysQuantity * $keysPrice;
+                $keysAmount += $keysTotal;
+                $itemExtras[] = "Amb {$keysQuantity} clau/s ({$keysPrice} €/unitat)";
+            }
+
             $items[] = (object) [
-                'description' => $product->name,
+                'description' => $itemDescription,
                 'quantity' => $quantity,
                 'unit_price' => $unitPriceExcludingVat,
                 'total' => $totalExcludingVat,
+                'extras' => implode(', ', $itemExtras),
             ];
         }
 
@@ -73,6 +91,7 @@ class AlbaranController extends Controller
                 'quantity' => $quantity,
                 'unit_price' => $unitPriceExcludingVat,
                 'total' => $totalExcludingVat,
+                'extras' => '',
             ];
         }
 
@@ -92,6 +111,7 @@ class AlbaranController extends Controller
         }
 
         $taxRate = (int) (self::VAT_RATE * 100);
+        $totalWithKeys = $subtotalExcludingVat + $keysAmount + $shippingPrice + $installationPrice;
 
         return (object) [
             'number' => 'ALB-'.str_pad($order->id, 6, '0', STR_PAD_LEFT),
@@ -116,11 +136,12 @@ class AlbaranController extends Controller
             ],
             'items' => $items,
             'subtotal' => $subtotalExcludingVat,
+            'keys_amount' => $keysAmount,
             'shipping_price' => $shippingPrice,
             'installation_price' => $installationPrice,
             'tax_rate' => $taxRate,
             'tax_amount' => $taxAmount,
-            'total' => $subtotal + $shippingPrice + $installationPrice,
+            'total' => $totalWithKeys,
         ];
     }
 

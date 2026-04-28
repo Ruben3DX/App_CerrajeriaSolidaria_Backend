@@ -223,7 +223,12 @@ body {
         <tbody>
             @foreach($albaran->items as $item)
             <tr>
-                <td>{{ $item->description }}</td>
+                <td>
+                    {{ $item->description }}
+                    @if($item->extras)
+                        <br><span style="color: #666; font-size: 9px;">{{ $item->extras }}</span>
+                    @endif
+                </td>
                 <td class="text-right">{{ $item->quantity }}</td>
                 <td class="text-right">{{ number_format($item->unit_price, 2, ',', '.') }} €</td>
                 <td class="text-right">{{ number_format($item->total, 2, ',', '.') }} €</td>
@@ -250,6 +255,13 @@ body {
         <tr>
             <td class="label">Instal·lació:</td>
             <td class="value">{{ number_format($albaran->installation_price, 2, ',', '.') }} €</td>
+        </tr>
+        @endif
+
+        @if($albaran->keys_amount > 0)
+        <tr>
+            <td class="label">Claus:</td>
+            <td class="value">{{ number_format($albaran->keys_amount, 2, ',', '.') }} €</td>
         </tr>
         @endif
 
