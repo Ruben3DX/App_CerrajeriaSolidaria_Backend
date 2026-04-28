@@ -80,6 +80,8 @@ class OrderController extends Controller
             'product_id' => 'required|exists:products,id',
             'quantity' => 'required|integer|min:1',
             'installation_requested' => 'nullable|boolean',
+            'keys_requested' => 'nullable|boolean',
+            'keys_quantity' => 'nullable|integer|min:1',
         ]);
 
         $user = Auth::user();
@@ -125,6 +127,8 @@ class OrderController extends Controller
         $order->products()->attach($validated['product_id'], [
             'quantity' => $validated['quantity'],
             'installation_requested' => $product->is_installable && (bool) ($validated['installation_requested'] ?? false),
+            'keys_requested' => $product->price_keys > 0 && (bool) ($validated['keys_requested'] ?? false),
+            'keys_quantity' => $validated['keys_quantity'] ?? 1,
         ]);
 
         $order->load(['products.category', 'products.images', 'packs.images', 'packs.products']);
@@ -209,6 +213,8 @@ class OrderController extends Controller
             'items.*.id' => 'required|integer',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.installation_requested' => 'nullable|boolean',
+            'items.*.keys_requested' => 'nullable|boolean',
+            'items.*.keys_quantity' => 'nullable|integer|min:1',
         ]);
 
         $user = Auth::user();
@@ -265,11 +271,21 @@ class OrderController extends Controller
                 $order->products()->updateExistingPivot($product->id, [
                     'quantity' => $quantity,
                     'installation_requested' => $product->is_installable && (bool) ($item['installation_requested'] ?? false),
+                    'keys_requested' => $product->price_keys > 0 && (bool) ($item['keys_requested'] ?? false),
+                    'keys_quantity' => $item['keys_quantity'] ?? 1,
                 ]);
-            } elseif (array_key_exists('installation_requested', $item)) {
-                $order->products()->updateExistingPivot($product->id, [
-                    'installation_requested' => $product->is_installable && (bool) $item['installation_requested'],
-                ]);
+            } else {
+                $pivotData = [];
+                if (array_key_exists('installation_requested', $item)) {
+                    $pivotData['installation_requested'] = $product->is_installable && (bool) $item['installation_requested'];
+                }
+                if (array_key_exists('keys_requested', $item)) {
+                    $pivotData['keys_requested'] = $product->price_keys > 0 && (bool) $item['keys_requested'];
+                    $pivotData['keys_quantity'] = $item['keys_quantity'] ?? 1;
+                }
+                if (! empty($pivotData)) {
+                    $order->products()->updateExistingPivot($product->id, $pivotData);
+                }
             }
 
             return;
@@ -278,6 +294,8 @@ class OrderController extends Controller
         $order->products()->attach($product->id, [
             'quantity' => $quantity,
             'installation_requested' => $product->is_installable && (bool) ($item['installation_requested'] ?? false),
+            'keys_requested' => $product->price_keys > 0 && (bool) ($item['keys_requested'] ?? false),
+            'keys_quantity' => $item['keys_quantity'] ?? 1,
         ]);
     }
 
@@ -350,6 +368,8 @@ class OrderController extends Controller
             'items.*.id' => 'required|integer',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.installation_requested' => 'nullable|boolean',
+            'items.*.keys_requested' => 'nullable|boolean',
+            'items.*.keys_quantity' => 'nullable|integer|min:1',
         ]);
 
         DB::beginTransaction();
@@ -369,6 +389,8 @@ class OrderController extends Controller
                     $productItems[$item['id']] = [
                         'quantity' => $item['quantity'],
                         'installation_requested' => $product->is_installable && (bool) ($item['installation_requested'] ?? false),
+                        'keys_requested' => $product->price_keys > 0 && (bool) ($item['keys_requested'] ?? false),
+                        'keys_quantity' => $item['keys_quantity'] ?? 1,
                     ];
                 }
             }
@@ -395,7 +417,7 @@ class OrderController extends Controller
                 'billing_zip_code' => $orderData['billing_zip_code'] ?? $customer['billing_zip_code'] ?? null,
                 'billing_province' => $orderData['billing_province'] ?? $customer['billing_province'] ?? null,
                 'billing_country' => $orderData['billing_country'] ?? $customer['billing_country'] ?? 'España',
-                'installation_address' => $orderData['installation_address'],
+                'installation_address' => $orderData['installation_address'] ?? null,
                 'installation_zip_code' => $orderData['installation_zip_code'] ?? null,
                 'installation_province' => $orderData['installation_province'] ?? null,
                 'installation_country' => $orderData['installation_country'] ?? 'España',
@@ -594,6 +616,8 @@ class OrderController extends Controller
         $validated = $request->validate([
             'quantity' => 'required|integer|min:1',
             'installation_requested' => 'nullable|boolean',
+            'keys_requested' => 'nullable|boolean',
+            'keys_quantity' => 'nullable|integer|min:1',
         ]);
 
         $user = Auth::user();
@@ -616,6 +640,11 @@ class OrderController extends Controller
 
         if (array_key_exists('installation_requested', $validated)) {
             $pivotData['installation_requested'] = $product->is_installable && (bool) $validated['installation_requested'];
+        }
+
+        if (array_key_exists('keys_requested', $validated)) {
+            $pivotData['keys_requested'] = $product->price_keys > 0 && (bool) $validated['keys_requested'];
+            $pivotData['keys_quantity'] = $validated['keys_quantity'] ?? 1;
         }
 
         $order->products()->updateExistingPivot($productId, $pivotData);

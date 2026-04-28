@@ -67,7 +67,7 @@ class Order extends Model
     public function products(): BelongsToMany
     {
         return $this->belongsToMany(Product::class, 'order_products')
-            ->withPivot('quantity', 'installation_requested')
+            ->withPivot('quantity', 'installation_requested', 'keys_requested', 'keys_quantity')
             ->withTimestamps();
     }
 

@@ -17,6 +17,8 @@ return new class extends Migration
             $table->foreignId('order_id')->nullable()->constrained('orders')->onDelete('set null');
             $table->integer('quantity');
             $table->boolean('installation_requested')->default(false);
+            $table->boolean('keys_requested')->default(false);
+            $table->integer('keys_quantity')->default(1);
             $table->timestamps();
         });
 
