@@ -194,6 +194,19 @@ class OrderController extends Controller
             'quantity' => $validated['quantity'],
         ]);
 
+        foreach ($pack->products as $product) {
+            if ($product?->deleted_at) {
+                continue;
+            }
+            $order->products()->attach($product->id, [
+                'quantity' => $validated['quantity'],
+                'installation_requested' => false,
+                'keys_requested' => false,
+                'keys_quantity' => 1,
+                'pack_id' => $pack->id,
+            ]);
+        }
+
         $order->load(['products.category', 'products.images', 'packs.images', 'packs.products']);
 
         return response()->json([
@@ -684,6 +697,10 @@ class OrderController extends Controller
             'quantity' => $validated['quantity'],
         ]);
 
+        $order->products()
+            ->where('pack_id', $packId)
+            ->update(['quantity' => $validated['quantity']]);
+
         $order->load(['products.category', 'products.images', 'packs.images', 'packs.products']);
 
         return response()->json($order);
@@ -719,6 +736,7 @@ class OrderController extends Controller
             ->latest()
             ->firstOrFail();
 
+        $order->products()->where('pack_id', $packId)->detach();
         $order->packs()->detach($packId);
         $order->load(['products.category', 'products.images', 'packs.images', 'packs.products']);
 
