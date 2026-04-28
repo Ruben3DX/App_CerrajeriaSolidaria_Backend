@@ -70,7 +70,6 @@ class AlbaranController extends Controller
         foreach ($order->packs as $pack) {
             $quantity = $pack->pivot->quantity;
             $unitPriceGross = (float) $pack->total_price;
-            
             $subtotalGross += ($quantity * $unitPriceGross);
 
             $packItemExtras = [];
@@ -101,24 +100,24 @@ class AlbaranController extends Controller
         }
 
         $settings = CommerceSetting::current();
-        $shippingPrice = 0.0;
-        $installationPrice = 0.0;
+        $shippingPriceGross = 0.0;
+        $installationPriceGross = 0.0;
 
         if ($hasInstallation) {
-            $installationPrice = (float) ($order->installation_price ?? 0);
-            if ($installationPrice <= 0) {
-                $installationPrice = $settings->resolveInstallationPrice((float) $subtotalGross);
+            $installationPriceGross = (float) ($order->installation_price ?? 0);
+            if ($installationPriceGross <= 0) {
+                $installationPriceGross = $settings->resolveInstallationPrice((float) $subtotalGross);
             }
-            $shippingPrice = 0.0;
+            $shippingPriceGross = 0.0;
         } else {
-            $shippingPrice = (float) ($order->shipping_price ?? 0);
-            if ($shippingPrice <= 0) {
-                $shippingPrice = (float) $settings->shipping_price;
+            $shippingPriceGross = (float) ($order->shipping_price ?? 0);
+            if ($shippingPriceGross <= 0) {
+                $shippingPriceGross = (float) $settings->shipping_price;
             }
-            $installationPrice = 0.0;
+            $installationPriceGross = 0.0;
         }
 
-        $totalGross = $subtotalGross + $keysAmountGross + $shippingPrice + $installationPrice;
+        $totalGross = $subtotalGross + $keysAmountGross + $shippingPriceGross + $installationPriceGross;
         $totalNet = $this->getPriceExcludingVat($totalGross);
         $taxAmount = $totalGross - $totalNet;
 
@@ -145,9 +144,9 @@ class AlbaranController extends Controller
             ],
             'items' => $items,
             'subtotal' => $this->getPriceExcludingVat($subtotalGross),
-            'keys_amount' => $keysAmountGross,
-            'shipping_price' => $shippingPrice,
-            'installation_price' => $installationPrice,
+            'keys_amount' => $this->getPriceExcludingVat($keysAmountGross),
+            'shipping_price' => $this->getPriceExcludingVat($shippingPriceGross),
+            'installation_price' => $this->getPriceExcludingVat($installationPriceGross),
             'tax_rate' => (int) (self::VAT_RATE * 100),
             'tax_amount' => $taxAmount,
             'total' => $totalGross,
