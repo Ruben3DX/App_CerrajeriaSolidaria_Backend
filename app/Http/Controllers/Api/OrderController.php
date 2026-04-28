@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class OrderController extends Controller
@@ -39,23 +40,17 @@ class OrderController extends Controller
     {
         $user = Auth::user();
         $order = Order::with(['user', 'products', 'packs'])->findOrFail($id);
-        
         if ($user->role !== 'admin' && $user->role !== 1 && $order->user_id !== $user->id) {
             return response()->json(['message' => 'No autorizado'], 403);
         }
-
         return response()->json($order);
     }
 
     public function cart(): JsonResponse
     {
         $user = Auth::user();
-        $order = Order::with(['products.category', 'products.images', 'packs.images', 'packs.products'])
-            ->where('user_id', $user->id)
-            ->where('status', 'in_cart')
-            ->latest()
-            ->first();
-        return response()->json($order);
+        return response()->json(Order::with(['products.category', 'products.images', 'packs.images', 'packs.products'])
+            ->where('user_id', $user->id)->where('status', 'in_cart')->latest()->first());
     }
 
     public function addProductToCart(Request $request): JsonResponse
@@ -75,8 +70,6 @@ class OrderController extends Controller
         if ($order->products()->where('products.id', $product->id)->whereNull('pack_id')->exists()) {
             return response()->json(['added' => false, 'message' => 'Ja és al carret.', 'order' => $order->load(['products', 'packs'])]);
         }
-
-        $this->validateCartStock($order, 'product', $product->id, $validated['quantity']);
 
         $order->products()->attach($product->id, [
             'quantity' => $validated['quantity'],
@@ -103,9 +96,7 @@ class OrderController extends Controller
             return response()->json(['added' => false, 'message' => 'Ja és al carret.', 'order' => $order->load(['products', 'packs'])]);
         }
 
-        $this->validateCartStock($order, 'pack', $pack->id, $validated['quantity']);
         $order->packs()->attach($pack->id, ['quantity' => $validated['quantity']]);
-
         foreach ($pack->products as $product) {
             $order->products()->attach($product->id, [
                 'quantity' => $validated['quantity'],
@@ -123,12 +114,7 @@ class OrderController extends Controller
     {
         $order = Order::where('user_id', $user->id)->where('status', 'in_cart')->latest()->first();
         if (!$order) {
-            $order = Order::create([
-                'user_id' => $user->id,
-                'status' => 'in_cart',
-                'shipping_address' => $user->shipping_address ?? 'Pendent de confirmar',
-                'payment_method' => 'bizum',
-            ]);
+            $order = Order::create(['user_id' => $user->id, 'status' => 'in_cart', 'shipping_address' => $user->shipping_address ?? 'Pendent de confirmar', 'payment_method' => 'bizum']);
         }
         return $order;
     }
@@ -136,80 +122,98 @@ class OrderController extends Controller
     public function checkout(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'customer.name' => 'required|string|max:255',
-            'customer.last_name_one' => 'required|string|max:255',
-            'customer.last_name_second' => 'nullable|string|max:255',
-            'customer.dni' => 'nullable|string|max:20',
-            'customer.phone' => 'nullable|string|max:20',
-            'customer.email' => 'required|string|email|max:255',
-            'customer.address' => 'required|string|max:255',
-            'customer.zip_code' => 'required|string|max:10',
-            'customer.province' => 'nullable|string|max:255',
-            'customer.country' => 'nullable|string|max:255',
-            'order.installation_address' => 'nullable|string|max:255',
-            'order.installation_zip_code' => 'nullable|string|max:10',
-            'order.installation_province' => 'nullable|string|max:255',
-            'order.installation_country' => 'nullable|string|max:255',
-            'order.shipping_address' => 'required|string|max:255',
-            'order.shipping_zip_code' => 'nullable|string|max:10',
-            'order.shipping_province' => 'nullable|string|max:255',
-            'order.shipping_country' => 'nullable|string|max:255',
-            'order.billing_address' => 'nullable|string|max:255',
-            'order.billing_zip_code' => 'nullable|string|max:10',
-            'order.billing_province' => 'nullable|string|max:255',
-            'order.billing_country' => 'nullable|string|max:255',
+            'customer.name' => 'required|string',
+            'customer.last_name_one' => 'required|string',
+            'customer.last_name_second' => 'nullable|string',
+            'customer.dni' => 'nullable|string',
+            'customer.phone' => 'nullable|string',
+            'customer.email' => 'required|email',
+            'customer.address' => 'required|string',
+            'customer.zip_code' => 'required|string',
+            'customer.province' => 'nullable|string',
+            'customer.country' => 'nullable|string',
+            'order.shipping_address' => 'required|string',
+            'order.shipping_zip_code' => 'nullable|string',
+            'order.shipping_province' => 'nullable|string',
+            'order.shipping_country' => 'nullable|string',
+            'order.billing_address' => 'nullable|string',
+            'order.billing_zip_code' => 'nullable|string',
+            'order.billing_province' => 'nullable|string',
+            'order.billing_country' => 'nullable|string',
+            'order.installation_address' => 'nullable|string',
+            'order.installation_zip_code' => 'nullable|string',
+            'order.installation_province' => 'nullable|string',
+            'order.installation_country' => 'nullable|string',
             'order.payment_method' => 'required|in:paypal,card,bizum,bank_transfer',
-            'items' => 'required|array|min:1',
-            'items.*.type' => 'required|in:product,pack',
-            'items.*.id' => 'required|integer',
-            'items.*.quantity' => 'required|integer|min:1',
-            'items.*.installation_requested' => 'nullable|boolean',
-            'items.*.keys_requested' => 'nullable|boolean',
-            'items.*.keys_quantity' => 'nullable|integer|min:1',
+            'items' => 'required|array',
         ]);
 
         DB::beginTransaction();
         try {
-            $user = Auth::user();
-            $customer = $validated['customer'];
-            $orderData = $validated['order'];
             $hasInstallation = false;
-            $productPivotData = [];
-            $packPivotData = [];
             $subtotalGross = 0;
+            $keysAmountGross = 0;
+            $productPivotData = []; // Array of [id, pivot]
+            $packPivotData = [];
 
-            foreach ($validated['items'] as $item) {
+            foreach ($request->items as $item) {
                 if ($item['type'] === 'product') {
                     $product = Product::findOrFail($item['id']);
-                    $isInst = $product->is_installable && (bool)($item['installation_requested'] ?? false);
+                    $isInst = (bool)($item['installation_requested'] ?? false);
                     if ($isInst) $hasInstallation = true;
                     
-                    $subtotalGross += ($this->getProductSalePrice($product) * $item['quantity']);
-                    $productPivotData[$item['id']] = [
-                        'quantity' => $item['quantity'],
-                        'installation_requested' => $isInst,
-                        'keys_requested' => $product->price_keys > 0 && (bool)($item['keys_requested'] ?? false),
-                        'keys_quantity' => $item['keys_quantity'] ?? 1,
+                    $price = $this->getProductSalePrice($product);
+                    $subtotalGross += ($price * $item['quantity']);
+                    
+                    $kReq = (bool)($item['keys_requested'] ?? false);
+                    $kQty = $item['keys_quantity'] ?? 1;
+                    if ($kReq) {
+                        $keysAmountGross += ($kQty * (float)$product->price_keys);
+                    }
+
+                    $productPivotData[] = [
+                        'id' => $item['id'],
+                        'pivot' => [
+                            'quantity' => $item['quantity'],
+                            'installation_requested' => $isInst,
+                            'keys_requested' => $kReq,
+                            'keys_quantity' => $kQty,
+                        ]
                     ];
                 } else {
                     $pack = Pack::with('products')->findOrFail($item['id']);
-                    $packPivotData[$item['id']] = ['quantity' => $item['quantity']];
                     $subtotalGross += ($pack->total_price * $item['quantity']);
-
+                    $packPivotData[$item['id']] = ['quantity' => $item['quantity']];
+                    
                     foreach ($pack->products as $p) {
-                        $isInst = false;
+                        $pInst = false;
+                        $pKeysReq = false;
+                        $pKeysQty = 1;
+                        
                         if (isset($item['products'])) {
                             foreach ($item['products'] as $pReq) {
-                                if ($pReq['id'] == $p->id && !empty($pReq['pivot']['installation_requested'])) {
-                                    $isInst = true;
-                                    $hasInstallation = true;
+                                if ($pReq['id'] == $p->id) {
+                                    $pInst = !empty($pReq['pivot']['installation_requested']);
+                                    if ($pInst) $hasInstallation = true;
+                                    $pKeysReq = !empty($pReq['pivot']['keys_requested']);
+                                    $pKeysQty = $pReq['pivot']['keys_quantity'] ?? 1;
                                 }
                             }
                         }
-                        $productPivotData[$p->id] = [
-                            'quantity' => $item['quantity'],
-                            'installation_requested' => $isInst,
-                            'pack_id' => $pack->id,
+                        
+                        if ($pKeysReq) {
+                            $keysAmountGross += ($pKeysQty * (float)$p->price_keys);
+                        }
+
+                        $productPivotData[] = [
+                            'id' => $p->id,
+                            'pivot' => [
+                                'quantity' => $item['quantity'],
+                                'installation_requested' => $pInst,
+                                'keys_requested' => $pKeysReq,
+                                'keys_quantity' => $pKeysQty,
+                                'pack_id' => $pack->id
+                            ]
                         ];
                     }
                 }
@@ -219,43 +223,25 @@ class OrderController extends Controller
             $installationPrice = $hasInstallation ? $settings->resolveInstallationPrice($subtotalGross) : 0;
             $shippingPrice = $hasInstallation ? 0 : (float)$settings->shipping_price;
 
-            $order = Order::create([
-                'user_id' => $user?->id,
+            $order = Order::create(array_merge($request->customer, $request->order, [
+                'user_id' => Auth::id(),
                 'status' => $hasInstallation ? 'installation_pending' : 'pending',
-                'customer_name' => $customer['name'],
-                'customer_last_name_one' => $customer['last_name_one'],
-                'customer_last_name_second' => $customer['last_name_second'] ?? null,
-                'customer_dni' => $customer['dni'] ?? null,
-                'customer_phone' => $customer['phone'] ?? null,
-                'customer_email' => $customer['email'],
-                'customer_address' => $customer['address'],
-                'customer_zip_code' => $customer['zip_code'],
-                'customer_province' => $customer['province'] ?? null,
-                'customer_country' => $customer['country'] ?? 'España',
-                'billing_address' => $orderData['billing_address'] ?? null,
-                'billing_zip_code' => $orderData['billing_zip_code'] ?? null,
-                'billing_province' => $orderData['billing_province'] ?? null,
-                'billing_country' => $orderData['billing_country'] ?? 'España',
-                'installation_address' => $orderData['installation_address'] ?? null,
-                'installation_zip_code' => $orderData['installation_zip_code'] ?? null,
-                'installation_province' => $orderData['installation_province'] ?? null,
-                'installation_country' => $orderData['installation_country'] ?? 'España',
-                'shipping_address' => $orderData['shipping_address'],
-                'shipping_zip_code' => $orderData['shipping_zip_code'] ?? null,
-                'shipping_province' => $orderData['shipping_province'] ?? null,
-                'shipping_country' => $orderData['shipping_country'] ?? 'España',
                 'shipping_price' => $shippingPrice,
                 'installation_price' => $installationPrice,
-                'payment_method' => $orderData['payment_method'],
-            ]);
+            ]));
 
-            foreach ($productPivotData as $pId => $data) { $order->products()->attach($pId, $data); }
-            foreach ($packPivotData as $pId => $data) { $order->packs()->attach($pId, $data); }
+            foreach ($productPivotData as $entry) {
+                $order->products()->attach($entry['id'], $entry['pivot']);
+            }
+            foreach ($packPivotData as $id => $pivot) {
+                $order->packs()->attach($id, $pivot);
+            }
 
             DB::commit();
             return response()->json($order->load(['products', 'packs']), 201);
         } catch (\Throwable $e) {
             DB::rollBack();
+            Log::error("Error en checkout: " . $e->getMessage());
             return response()->json(['message' => $e->getMessage()], 500);
         }
     }
@@ -264,44 +250,74 @@ class OrderController extends Controller
     {
         $order = Order::with(['products', 'packs'])->findOrFail($id);
         $validated = $request->validate([
-            'status' => 'sometimes|in:pending,shipped,installation_pending,installation_confirmed,installation_finished',
+            'status' => 'sometimes|string',
             'installation_scheduled_at' => 'nullable|date',
+            'customer_name' => 'sometimes|string',
+            'customer_last_name_one' => 'sometimes|string',
+            'customer_last_name_second' => 'nullable|string',
+            'customer_dni' => 'nullable|string',
+            'customer_phone' => 'nullable|string',
+            'customer_email' => 'sometimes|email',
+            'customer_address' => 'sometimes|string',
+            'customer_zip_code' => 'sometimes|string',
+            'customer_province' => 'nullable|string',
+            'customer_country' => 'nullable|string',
+            'billing_address' => 'nullable|string',
+            'billing_zip_code' => 'nullable|string',
+            'billing_province' => 'nullable|string',
+            'billing_country' => 'nullable|string',
+            'shipping_address' => 'sometimes|string',
+            'shipping_zip_code' => 'nullable|string',
+            'shipping_province' => 'nullable|string',
+            'shipping_country' => 'nullable|string',
+            'installation_address' => 'nullable|string',
+            'installation_zip_code' => 'nullable|string',
+            'installation_province' => 'nullable|string',
+            'installation_country' => 'nullable|string',
+            'payment_method' => 'sometimes|string',
         ]);
 
-        if (isset($validated['status'])) {
-            if ($validated['status'] === 'shipped' && !$order->shipped_at) $order->shipped_at = now();
-            if ($validated['status'] === 'installation_confirmed' && !$order->installation_scheduled_at && !isset($validated['installation_scheduled_at'])) {
-                 return response()->json(['message' => 'Falta data'], 422);
+        DB::beginTransaction();
+        try {
+            $oldStatus = $order->status;
+            $newStatus = $request->status ?? $oldStatus;
+
+            if ($oldStatus === 'in_cart' && ($newStatus === 'pending' || $newStatus === 'installation_pending')) {
+                $hasInstallation = $order->products()->where('installation_requested', true)->exists();
+                
+                $subtotalGross = 0;
+                foreach ($order->products()->whereNull('pack_id')->get() as $p) {
+                    $subtotalGross += ($this->getProductSalePrice($p) * $p->pivot->quantity);
+                }
+                foreach ($order->packs as $p) {
+                    $subtotalGross += ($p->total_price * $p->pivot->quantity);
+                }
+
+                $settings = CommerceSetting::current();
+                $validated['status'] = $hasInstallation ? 'installation_pending' : 'pending';
+                $validated['shipping_price'] = $hasInstallation ? 0 : $settings->shipping_price;
+                $validated['installation_price'] = $hasInstallation ? $settings->resolveInstallationPrice($subtotalGross) : 0;
             }
+
+            if ($newStatus === 'shipped' && !$order->shipped_at) $validated['shipped_at'] = now();
+            if ($newStatus === 'installation_confirmed' && isset($validated['installation_scheduled_at'])) {
+                $validated['status'] = 'installation_confirmed';
+            }
+
+            $order->update($validated);
+            DB::commit();
+            return response()->json($order->load(['products', 'packs']));
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json(['message' => $e->getMessage()], 500);
         }
-
-        $order->update($validated);
-        return response()->json($order->load(['products', 'packs']));
     }
 
-    public function destroy(int $id): JsonResponse
-    {
-        $order = Order::findOrFail($id);
-        $order->delete();
-        return response()->json(['message' => 'Eliminado']);
-    }
+    public function destroy(int $id): JsonResponse { $order = Order::findOrFail($id); $order->delete(); return response()->json(['message' => 'Eliminado']); }
+    public function restore(int $id): JsonResponse { $order = Order::withTrashed()->findOrFail($id); $order->restore(); return response()->json(['message' => 'Restaurado', 'order' => $order]); }
+    public function forceDelete(int $id): JsonResponse { $order = Order::withTrashed()->findOrFail($id); $order->forceDelete(); return response()->json(['message' => 'Eliminado permanente']); }
 
-    public function restore(int $id): JsonResponse
-    {
-        $order = Order::withTrashed()->findOrFail($id);
-        $order->restore();
-        return response()->json(['message' => 'Restaurado', 'order' => $order]);
-    }
-
-    public function forceDelete(int $id): JsonResponse
-    {
-        $order = Order::withTrashed()->findOrFail($id);
-        $order->forceDelete();
-        return response()->json(['message' => 'Eliminado permanente']);
-    }
-
-    private function getProductSalePrice(Product $product): float
-    {
+    private function getProductSalePrice(Product $product): float {
         $price = (float)$product->price;
         $discount = (float)($product->discount ?? 0);
         return $discount <= 0 ? $price : $price * (1 - ($discount / 100));

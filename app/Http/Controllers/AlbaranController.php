@@ -55,14 +55,14 @@ class AlbaranController extends Controller
                 $kQty = (int) ($product->pivot->keys_quantity ?? 1);
                 $kPrice = (float) $product->price_keys;
                 $keysAmountGross += ($kQty * $kPrice);
-                $itemExtras[] = "Amb {$kQty} clau/s ({$kPrice} €/unitat)";
+                $itemExtras[] = "Amb {$kQty} clau/s extra ({$kPrice} €/unitat)";
             }
 
             $items[] = (object) [
                 'description' => $product->name,
                 'quantity' => $quantity,
                 'unit_price' => $this->getPriceExcludingVat($unitPriceGross),
-                'total' => $this->getPriceExcludingVat($quantity * $unitPriceGross),
+                'total' => $this->getPriceExcludingVat(($quantity * $unitPriceGross) + (!empty($product->pivot->keys_requested) ? ((int) ($product->pivot->keys_quantity ?? 1) * (float) $product->price_keys) : 0)),
                 'extras' => implode(', ', $itemExtras),
             ];
         }
@@ -75,6 +75,7 @@ class AlbaranController extends Controller
 
             $packItemExtras = [];
             $currentPackProducts = $packProducts->filter(fn($p) => $p->pivot->pack_id == $pack->id);
+            $packKeysPriceGross = 0;
             
             foreach ($currentPackProducts as $p) {
                 if (!empty($p->pivot->installation_requested)) {
@@ -85,6 +86,7 @@ class AlbaranController extends Controller
                     $kQty = (int) ($p->pivot->keys_quantity ?? 1);
                     $kPrice = (float) $p->price_keys;
                     $keysAmountGross += ($kQty * $kPrice);
+                    $packKeysPriceGross += ($kQty * $kPrice);
                     $packItemExtras[] = "{$kQty} clau/s extra ({$p->name})";
                 }
             }
@@ -93,7 +95,7 @@ class AlbaranController extends Controller
                 'description' => 'Pack: '.$pack->name,
                 'quantity' => $quantity,
                 'unit_price' => $this->getPriceExcludingVat($unitPriceGross),
-                'total' => $this->getPriceExcludingVat($quantity * $unitPriceGross),
+                'total' => $this->getPriceExcludingVat(($quantity * $unitPriceGross) + $packKeysPriceGross),
                 'extras' => implode(', ', $packItemExtras),
             ];
         }
@@ -116,11 +118,9 @@ class AlbaranController extends Controller
             $installationPrice = 0.0;
         }
 
-        // Totales coherentes con frontend
-        $subtotalNet = $this->getPriceExcludingVat($subtotalGross);
-        $keysNet = $this->getPriceExcludingVat($keysAmountGross);
-        $taxAmount = ($subtotalGross + $keysAmountGross) - ($subtotalNet + $keysNet);
-        $total = $subtotalGross + $keysAmountGross + $shippingPrice + $installationPrice;
+        $totalGross = $subtotalGross + $keysAmountGross + $shippingPrice + $installationPrice;
+        $totalNet = $this->getPriceExcludingVat($totalGross);
+        $taxAmount = $totalGross - $totalNet;
 
         return (object) [
             'number' => 'ALB-'.str_pad($order->id, 6, '0', STR_PAD_LEFT),
@@ -144,13 +144,13 @@ class AlbaranController extends Controller
                 'country' => $order->billing_country,
             ],
             'items' => $items,
-            'subtotal' => $subtotalNet,
+            'subtotal' => $this->getPriceExcludingVat($subtotalGross),
             'keys_amount' => $keysAmountGross,
             'shipping_price' => $shippingPrice,
             'installation_price' => $installationPrice,
             'tax_rate' => (int) (self::VAT_RATE * 100),
             'tax_amount' => $taxAmount,
-            'total' => $total,
+            'total' => $totalGross,
         ];
     }
 
