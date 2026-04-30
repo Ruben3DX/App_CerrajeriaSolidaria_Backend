@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\AlbaranController;
+use App\Http\Controllers\Api\CartController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\CheckoutController;
 use App\Http\Controllers\Api\CommerceSettingController;
 use App\Http\Controllers\Api\CustomSolutionController;
 use App\Http\Controllers\Api\FeatureController;
@@ -102,7 +104,9 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::get('/packs/{id}', [PackController::class, 'show']);
 
 // Checkout público: permite comprar con o sin usuario autenticado
-Route::post('/checkout/orders', [OrderController::class, 'checkout']);
+Route::post('/checkout/orders', [CheckoutController::class, 'checkout']);
+Route::post('/checkout/stripe/session', [CheckoutController::class, 'createStripeCheckoutSession']);
+Route::post('/checkout/stripe/session/confirm', [CheckoutController::class, 'confirmStripeCheckoutSession']);
 
 // Rutas de pedidos
 Route::middleware('auth:sanctum')->group(function () {
@@ -110,14 +114,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/commerce-settings', [CommerceSettingController::class, 'update']);
     Route::get('/orders', [OrderController::class, 'index']);
     Route::get('/orders/with-trashed', [OrderController::class, 'indexWithTrashed']);
-    Route::get('/orders/cart', [OrderController::class, 'cart']);
-    Route::post('/orders/cart/merge', [OrderController::class, 'mergeCart']);
-    Route::post('/orders/cart/products', [OrderController::class, 'addProductToCart']);
-    Route::put('/orders/cart/products/{productId}', [OrderController::class, 'updateCartProduct']);
-    Route::delete('/orders/cart/products/{productId}', [OrderController::class, 'removeCartProduct']);
-    Route::post('/orders/cart/packs', [OrderController::class, 'addPackToCart']);
-    Route::put('/orders/cart/packs/{packId}', [OrderController::class, 'updateCartPack']);
-    Route::delete('/orders/cart/packs/{packId}', [OrderController::class, 'removeCartPack']);
+    Route::get('/orders/cart', [CartController::class, 'cart']);
+    Route::post('/orders/cart/merge', [CartController::class, 'mergeCart']);
+    Route::post('/orders/cart/products', [CartController::class, 'addProductToCart']);
+    Route::put('/orders/cart/products/{productId}', [CartController::class, 'updateCartProduct']);
+    Route::delete('/orders/cart/products/{productId}', [CartController::class, 'removeCartProduct']);
+    Route::post('/orders/cart/packs', [CartController::class, 'addPackToCart']);
+    Route::put('/orders/cart/packs/{packId}', [CartController::class, 'updateCartPack']);
+    Route::delete('/orders/cart/packs/{packId}', [CartController::class, 'removeCartPack']);
     Route::post('/orders', [OrderController::class, 'store']);
     Route::get('/orders/{id}', [OrderController::class, 'show']);
     Route::put('/orders/{id}', [OrderController::class, 'update']);

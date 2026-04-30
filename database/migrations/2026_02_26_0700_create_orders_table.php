@@ -43,6 +43,10 @@ return new class extends Migration
             $table->timestamp('shipped_at')->nullable();
             $table->timestamp('installation_scheduled_at')->nullable();
             $table->enum('payment_method', ['paypal', 'card', 'bizum', 'bank_transfer']);
+            $table->string('stripe_checkout_session_id')->nullable()->unique();
+            $table->string('stripe_payment_intent_id')->nullable();
+            $table->string('stripe_payment_status')->nullable();
+            $table->timestamp('stripe_paid_at')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });

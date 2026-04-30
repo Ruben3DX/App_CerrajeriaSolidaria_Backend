@@ -43,11 +43,16 @@ class Order extends Model
         'subtotal',
         'shipped_at',
         'payment_method',
+        'stripe_checkout_session_id',
+        'stripe_payment_intent_id',
+        'stripe_payment_status',
+        'stripe_paid_at',
     ];
 
     protected $casts = [
         'shipped_at' => 'datetime',
         'installation_scheduled_at' => 'datetime',
+        'stripe_paid_at' => 'datetime',
         'shipping_price' => 'decimal:2',
         'installation_price' => 'decimal:2',
         'subtotal' => 'decimal:2',
