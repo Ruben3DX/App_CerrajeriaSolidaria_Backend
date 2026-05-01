@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Mail\OrderPurchaseConfirmation;
 use App\Models\CommerceSetting;
 use App\Models\Order;
 use App\Models\Pack;
@@ -12,6 +13,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Stripe\Checkout\Session as StripeCheckoutSession;
 use Stripe\StripeClient;
@@ -32,6 +35,8 @@ class CheckoutController extends Controller
             $order = $this->createOrderFromCheckoutPayload($validated, $this->resolveCheckoutUser()?->id, false);
 
             DB::commit();
+
+            $this->sendPurchaseConfirmationEmail($order);
 
             return response()->json($this->loadOrderRelations($order), 201);
         } catch (\Throwable $e) {
@@ -92,7 +97,11 @@ class CheckoutController extends Controller
         $this->ensureStripeIsConfigured();
 
         $session = $this->stripeClient()->checkout->sessions->retrieve($validated['session_id'], []);
-        $order = $this->syncStripeOrderFromSession($session);
+        [$order, $shouldSendConfirmation] = $this->syncStripeOrderFromSession($session);
+
+        if ($shouldSendConfirmation) {
+            $this->sendPurchaseConfirmationEmail($order);
+        }
 
         return response()->json([
             'session_id' => $session->id,
@@ -462,7 +471,7 @@ class CheckoutController extends Controller
         return $lineItems;
     }
 
-    private function syncStripeOrderFromSession(StripeCheckoutSession $session): Order
+    private function syncStripeOrderFromSession(StripeCheckoutSession $session): array
     {
         $order = Order::where('stripe_checkout_session_id', $session->id)
             ->when(isset($session->metadata->order_id), fn ($query) => $query->orWhere('id', (int) $session->metadata->order_id))
@@ -487,14 +496,42 @@ class CheckoutController extends Controller
 
             $order->update($updatePayload);
 
+            $shouldSendConfirmation = false;
+
             if ($previousStatus === 'in_cart' && $order->status !== 'in_cart') {
                 $this->decrementOrderStock($order);
+                $shouldSendConfirmation = true;
             }
 
             $this->archiveOtherActiveCarts($order);
 
-            return $order;
+            return [$order->fresh(self::ORDER_RELATIONS), $shouldSendConfirmation];
         });
+    }
+
+    private function sendPurchaseConfirmationEmail(Order $order): void
+    {
+        if (empty($order->customer_email)) {
+            return;
+        }
+
+        try {
+            $albaranUrl = URL::temporarySignedRoute(
+                'albaranes.public-download',
+                now()->addDays(30),
+                ['id' => $order->id]
+            );
+
+            Mail::to($order->customer_email)->send(new OrderPurchaseConfirmation(
+                $order->fresh(self::ORDER_RELATIONS),
+                $albaranUrl
+            ));
+        } catch (\Throwable $e) {
+            Log::error('Error sending purchase confirmation email: '.$e->getMessage(), [
+                'order_id' => $order->id,
+                'email' => $order->customer_email,
+            ]);
+        }
     }
 
     private function decrementOrderStock(Order $order): void

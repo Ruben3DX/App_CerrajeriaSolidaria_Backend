@@ -27,6 +27,16 @@ class AlbaranController extends Controller
         return $pdf->download('albaran-'.$order->id.'.pdf');
     }
 
+    public function publicDownload(int $id)
+    {
+        $order = Order::with(['user', 'products', 'packs'])->findOrFail($id);
+        $albaran = $this->prepareAlbaranData($order);
+        $pdf = Pdf::loadView('albaranes.albaran', compact('albaran'));
+        $pdf->setPaper('a4', 'portrait');
+
+        return $pdf->download('albaran-'.$order->id.'.pdf');
+    }
+
     private function prepareAlbaranData(Order $order)
     {
         $subtotalGross = 0;

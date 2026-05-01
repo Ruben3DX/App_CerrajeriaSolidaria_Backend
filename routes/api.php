@@ -203,6 +203,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
 // Ruta para descargar albaranes (protegida)
 Route::middleware('auth:sanctum')->get('/albaranes/{id}/download', [AlbaranController::class, 'download']);
+Route::middleware('signed')->get('/albaranes/{id}/download/public', [AlbaranController::class, 'publicDownload'])->name('albaranes.public-download');
 
 // Rutas de FAQs - PÚBLICAS (solo lectura)
 Route::get('/faqs', [App\Http\Controllers\Api\FaqController::class, 'index']);

@@ -119,6 +119,46 @@
             color: #0f172a;
         }
 
+        .detail-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+        }
+
+        .detail-table th,
+        .detail-table td {
+            padding: 10px 8px;
+            border-bottom: 1px solid #e2e8f0;
+            text-align: left;
+            vertical-align: top;
+            font-size: 14px;
+            color: #475569;
+        }
+
+        .detail-table th {
+            color: #0f172a;
+            font-weight: 700;
+            background-color: #f1f5f9;
+        }
+
+        .muted {
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        .pack-product {
+            padding-left: 14px;
+        }
+
+        .address-block {
+            margin-top: 10px;
+        }
+
+        .address-block p {
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+
         .divider {
             border: none;
             border-top: 1px solid #f1f5f9;
@@ -149,17 +189,84 @@
             <div class="content">
                 <h2>Gràcies per la teva compra!</h2>
 
-                <p>Hem rebut la teva comanda correctament. A continuació tens els detalls de la teva compra:</p>
+                <p>Hola {{ $customerName ?: 'client/a' }},</p>
+
+                <p>Hem rebut la teva comanda correctament. Moltes gràcies per confiar en nosaltres.</p>
 
                 <div class="order-details">
                     <h3>Resum de la comanda</h3>
-                    <p><strong>Data:</strong> {{ now()->format('d/m/Y H:i') }}</p>
-                    <p><strong>Comanda:</strong> #{{ $orderId ?? 'XXXX' }}</p>
+                    <p><strong>Data:</strong> {{ optional($order->created_at)->format('d/m/Y H:i') }}</p>
+                    <p><strong>Comanda:</strong> {{ $orderId ?? 'XXXX' }}</p>
+                    <p><strong>Mètode de pagament:</strong> {{ ucfirst($order->payment_method ?? '') }}</p>
                 </div>
 
-                <p>Pots descarregar el teu albarà des del teu panell d'usuari a la nostra web, consultant el número de comanda <strong>#{{ $orderId ?? 'XXXX' }}</strong>.</p>
+                <div class="order-details">
+                    <h3>Productes comprats</h3>
+                    <table class="detail-table" role="presentation">
+                        <thead>
+                            <tr>
+                                <th>Producte</th>
+                                <th>Quantitat</th>
+                                <th>Extres</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($items as $item)
+                                <tr>
+                                    <td><strong>{{ $item['type'] === 'pack' ? 'Pack: ' : '' }}{{ $item['name'] }}</strong></td>
+                                    <td>{{ $item['quantity'] }}</td>
+                                    <td>
+                                        @if($item['type'] === 'product')
+                                            @if($item['installation_requested'])
+                                                <div>Amb instal·lació</div>
+                                            @endif
+                                            @if($item['keys_requested'])
+                                                <div>{{ $item['keys_quantity'] }} clau/s extra ({{ number_format($item['price_keys'], 2, ',', '.') }} €/unitat)</div>
+                                            @endif
+                                        @else
+                                            <span class="muted">Productes inclosos a sota</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                                @if($item['type'] === 'pack')
+                                    @foreach($item['products'] as $packProduct)
+                                        <tr>
+                                            <td class="pack-product">{{ $packProduct['name'] }}</td>
+                                            <td>{{ $packProduct['quantity'] }}</td>
+                                            <td>
+                                                @if($packProduct['installation_requested'])
+                                                    <div>Amb instal·lació</div>
+                                                @endif
+                                                @if($packProduct['keys_requested'])
+                                                    <div>{{ $packProduct['keys_quantity'] }} clau/s extra ({{ number_format($packProduct['price_keys'], 2, ',', '.') }} €/unitat)</div>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                @endif
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
 
-                <p>Si no tens un compte registrat i necessites rebre el teu albarà, posa't en contacte amb nosaltres i te l'enviarem al teu correu. <em>(Nota: en cas que l'albarà no estigui adjunt en aquest correu, pots sol·licitar-lo tal com s'indica més amunt).</em></p>
+                <div class="order-details">
+                    <h3>Direccions</h3>
+                    <div class="address-block">
+                        @if(!empty($addresses['shipping']))
+                            <p><strong>Enviament:</strong><br>{{ $addresses['shipping'] }}</p>
+                        @endif
+                        @if(!empty($addresses['installation']))
+                            <p><strong>Instal·lació:</strong><br>{{ $addresses['installation'] }}</p>
+                        @endif
+                        @if(!empty($addresses['billing']))
+                            <p><strong>Facturació:</strong><br>{{ $addresses['billing'] }}</p>
+                        @endif
+                    </div>
+                </div>
+
+                <div class="button-container">
+                    <a href="{{ $albaranUrl }}" class="button">Descarregar albarà</a>
+                </div>
 
                 <p>Si tens qualsevol dubte, no dubtis a contactar-nos.</p>
 
