@@ -25,5 +25,7 @@ class AppServiceProvider extends ServiceProvider
                 "/reset-password?token=$token&email=" .
                 urlencode($user->email);
         });
+
+        date_default_timezone_set('Europe/Madrid');
     }
 }
