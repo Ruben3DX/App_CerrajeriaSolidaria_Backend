@@ -33,9 +33,14 @@ class ReportController extends Controller
 
     private function salesByMonth(Carbon $startDate)
     {
+        $driver = DB::connection()->getDriverName();
+        $dateFormat = $driver === 'mysql' ? '%Y-%m' : '%Y-%m';
+        $dateExpr = $driver === 'mysql'
+            ? "DATE_FORMAT(orders.created_at, '{$dateFormat}')"
+            : "strftime('{$dateFormat}', orders.created_at)";
+
         $salesByMonth = $this->pricedOrderProductsQuery()
-            ->selectRaw("strftime('%Y-%m', orders.created_at) as month_key")
-            ->selectRaw('COALESCE(SUM(order_products.quantity * products.price), 0) as total_amount')
+            ->selectRaw("{$dateExpr} as month_key, COALESCE(SUM(order_products.quantity * products.price), 0) as total_amount")
             ->where('orders.created_at', '>=', $startDate)
             ->groupBy('month_key')
             ->orderBy('month_key')
