@@ -33,7 +33,14 @@ class ReportController extends Controller
 
     private function salesByMonth(Carbon $startDate)
     {
-        $salesByMonth = $this->pricedOrderProductsQuery()->selectRaw("DATE_FORMAT(orders.created_at, '%Y-%m') as month_key")->selectRaw('COALESCE(SUM(order_products.quantity * products.price), 0) as total_amount')->where('orders.created_at', '>=', $startDate)->groupBy('month_key')->orderBy('month_key')->get()->keyBy('month_key');
+        $salesByMonth = $this->pricedOrderProductsQuery()
+            ->selectRaw("strftime('%Y-%m', orders.created_at) as month_key")
+            ->selectRaw('COALESCE(SUM(order_products.quantity * products.price), 0) as total_amount')
+            ->where('orders.created_at', '>=', $startDate)
+            ->groupBy('month_key')
+            ->orderBy('month_key')
+            ->get()
+            ->keyBy('month_key');
 
         return collect(range(0, 5))->map(function (int $offset) use ($startDate, $salesByMonth) {
             $month = $startDate->copy()->addMonths($offset);
