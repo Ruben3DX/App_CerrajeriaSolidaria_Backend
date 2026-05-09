@@ -16,17 +16,17 @@ class CategoriesSeeder extends Seeder
             [
                 'name' => 'Cilindres',
                 'is_important_to_show' => true,
-                'image' => null,
+                'image' => 'categories/cilindre_category.png',
             ],
             [
                 'name' => 'Escuts',
                 'is_important_to_show' => true,
-                'image' => null,
+                'image' => 'categories/escut_category.png',
             ],
             [
                 'name' => 'Segon Pany',
                 'is_important_to_show' => true,
-                'image' =>  null,
+                'image' => 'categories/pany_category.png',
             ],
         ];
 
