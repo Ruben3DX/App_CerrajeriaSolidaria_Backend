@@ -18,7 +18,8 @@ class OrderController extends Controller
     public function index(): JsonResponse
     {
         $user = Auth::user();
-        $query = Order::with(self::ORDER_RELATIONS);
+        $query = Order::with(self::ORDER_RELATIONS)
+            ->where('status', '!=', 'in_cart');
 
         if (! $this->isAdmin($user)) {
             $query->where('user_id', $user->id);
@@ -30,7 +31,9 @@ class OrderController extends Controller
     public function indexWithTrashed(): JsonResponse
     {
         $user = Auth::user();
-        $query = Order::withTrashed()->with(self::ORDER_RELATIONS);
+        $query = Order::withTrashed()
+            ->with(self::ORDER_RELATIONS)
+            ->where('status', '!=', 'in_cart');
 
         if (! $this->isAdmin($user)) {
             $query->where('user_id', $user->id);
