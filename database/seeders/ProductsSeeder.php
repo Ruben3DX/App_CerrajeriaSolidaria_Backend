@@ -58,7 +58,7 @@ class ProductsSeeder extends Seeder
                 'price' => 26.50,
                 'stock' => 2,
                 'code' => '192 evoK1C 3030 L',
-                'discount' => 0.00,
+                'discount' => 10.00,
                 'category_id' => $categories['Cilindres'],
                 'is_installable' => true,
                 'is_important_to_show' => true,
@@ -99,6 +99,7 @@ class ProductsSeeder extends Seeder
                     $features['Targeta']['Sí'],
                     $features['Nivell de seguretat']['Seguretat'],
                 ],
+                'is_stock_break' => true
             ],
             [
                 'name' => 'Cilindre 30x30 Llautó Securemme K1 DE',
@@ -145,7 +146,7 @@ class ProductsSeeder extends Seeder
                     $features['Color']['Plata'],
                     $features['Tipus de Clau']['Punts copiables'],
                     $features['Targeta']['Sí'],
-                    $features['Nivell de seguretat']['Seguretat'],
+                    $features['Nivell de seguretat']['Seguretat'],                
                 ],
             ],
             [
@@ -715,14 +716,16 @@ class ProductsSeeder extends Seeder
      */
     private function getFeatures(): array
     {
-        $featureTypes = Feature::query()
-            ->with('type')
-            ->get()
-            ->groupBy('type.name')
-            ->map(function ($features) {
-                return $features->pluck('id', 'value')->toArray();
-            })
-            ->toArray();
+        $features = Feature::with('type')->get();
+
+        $featureTypes = [];
+        foreach ($features as $feature) {
+            $typeName = $feature->type->name;
+            if (!isset($featureTypes[$typeName])) {
+                $featureTypes[$typeName] = [];
+            }
+            $featureTypes[$typeName][$feature->value] = $feature->id;
+        }
 
         return $featureTypes;
     }
